@@ -1,0 +1,6 @@
+.DS_Store
+/.cache/
+/build/
+/tests-run/
+/Riff.iconset/
+*.app/
