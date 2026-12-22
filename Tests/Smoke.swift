@@ -43,9 +43,20 @@ let steps: [(String, String, Double)] = [
 ]
 extension App {
   func configureTest() {
+    if CommandLine.arguments.contains("--benchmark") {
+      let tracks = (0..<80).map {
+        [
+          "title": "Track " + String($0), "artist": "Artist", "id": String(format: "%011d", $0),
+          "img": "",
+        ]
+      }
+      library = String(decoding: try! JSONEncoder().encode(["recent": tracks]), as: UTF8.self)
+    }
     window.setContentSize(NSSize(width: 1240, height: 780))
     if CommandLine.arguments.contains("--front") {
+      window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
       window.orderFrontRegardless()
+      window.level = .floating
     } else {
       window.orderBack(nil)
     }
@@ -63,6 +74,21 @@ extension App {
       )
     } else if isMusic && !started {
       started = true
+      if CommandLine.arguments.contains("--benchmark") {
+        let path = Bundle.main.url(forResource: "Benchmark", withExtension: "js")!
+        let js = try! String(contentsOf: path, encoding: .utf8)
+        web.callAsyncJavaScript(js, arguments: [:], in: nil, in: world) { result in
+          switch result {
+          case .success(let value):
+            print(value)
+            exit(0)
+          case .failure(let error):
+            print(error)
+            exit(1)
+          }
+        }
+        return
+      }
       step()
     }
   }

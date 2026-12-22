@@ -70,6 +70,14 @@ This opens a muted window in a temporary WebKit session, declines optional cooki
 
 Inspect the screenshots in `tests-run/` and the playback times in the terminal. The test records the result of each step. It does not assert that every action succeeded. The results depend on the live site, network speed and ads.
 
+To measure scrolling and clicks, run the following command after `./test.sh`.
+
+```sh
+(cd tests-run && ./Smoke.app/Contents/MacOS/Smoke --benchmark --front)
+```
+
+The test scrolls Home twice, makes 15 changes to the feed and opens Recently Played nine times with 80 synthetic songs. It reports frame intervals and the time from each click through layout in milliseconds. It also counts how often Riff queries the page and updates its controls. Keep the window visible during the test.
+
 ## License
 
 [GNU General Public License, version 3](LICENSE).

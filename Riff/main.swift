@@ -126,6 +126,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     spinner.isHidden = false
     spinner.startAnimation(nil)
   }
+  func finishLoading() {
+    guard !overlay.isHidden, !spinner.isHidden else { return }
+    spinner.stopAnimation(nil)
+    overlay.isHidden = true
+  }
   func failed(_ error: String) {
     setCompact(false)
     spinner.stopAnimation(nil)
@@ -242,7 +247,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
       updateTitle()
     case "ready":
       hasPlayer = true
-      overlay.isHidden = true
+      finishLoading()
     case "mini": setCompact(!compact)
     case "standard":
       setCompact(false)
@@ -300,14 +305,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     nowPlaying = ""
     playing = false
     updateTitle()
-    if !isMusic { overlay.isHidden = true }
+    if !isMusic { finishLoading() }
     DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-      guard let self, self.spinner.isHidden == false else { return }
-      self.overlay.isHidden = true
+      self?.finishLoading()
     }
   }
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    overlay.isHidden = true
+    finishLoading()
     #if TEST
       testLoaded()
     #endif

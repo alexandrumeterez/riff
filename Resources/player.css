@@ -35,7 +35,8 @@ html.riff {
 .riff ytmusic-app-layout > #content {scrollbar-width:none!important;background:var(--canvas)!important}
 .riff.rf-home ytmusic-browse-response > #background {opacity:0!important}
 .riff.rf-home ytmusic-browse-response > .background-gradient {
-    background:radial-gradient(ellipse 96% 465px at 24% -5%,#683d46 0%,transparent 84%),linear-gradient(180deg,#30202a,var(--canvas) 470px)!important;
+    background:radial-gradient(ellipse 96% 465px at 24% -64px,#683d46 0%,transparent 84%) 0 0/100% 470px no-repeat,
+        linear-gradient(180deg,#30202a,var(--canvas)) 0 0/100% 470px no-repeat,var(--canvas)!important;
 }
 .riff ytmusic-app-layout #nav-bar-background,.riff ytmusic-nav-bar {background:var(--night)!important;opacity:1!important;box-shadow:none!important}
 .riff ytmusic-nav-bar .center-content {
@@ -71,7 +72,7 @@ html.riff {
     background:#ffffff0b!important;border:1px solid #ffffff1a!important;
     border-radius:50%!important;margin:0!important;width:31px!important;height:31px!important;padding:3px!important
 }
-.riff ytmusic-two-row-item-renderer .image-wrapper {border-radius:8px!important;overflow:hidden!important;box-shadow:0 6px 12px #0002}
+.riff ytmusic-two-row-item-renderer .image-wrapper {border-radius:8px!important;overflow:hidden!important;box-shadow:none}
 .riff ytmusic-two-row-item-renderer[is-artist] .image-wrapper {border-radius:50%!important}
 .riff ytmusic-two-row-item-renderer .title,.riff ytmusic-two-row-item-renderer .title a {font:640 15px/1.32 var(--ui)!important;letter-spacing:-.23px!important}
 .riff ytmusic-two-row-item-renderer .subtitle,.riff ytmusic-two-row-item-renderer .subtitle * {font:400 13px/1.4 var(--ui)!important}
@@ -95,12 +96,12 @@ html.riff {
 .riff.rf-home .rf-quick ytmusic-two-row-item-renderer {
     width:100%!important;height:64px!important;display:flex!important;align-items:center!important;
     border-radius:7px!important;background:#ffffff16!important;margin:0!important;padding:0!important;
-    box-shadow:inset 0 1px #ffffff08;overflow:hidden!important;position:relative!important;transition:background .15s;
+    overflow:hidden!important;position:relative!important;transition:none!important;
 }
 .riff.rf-home .rf-quick ytmusic-two-row-item-renderer:hover {background:#ffffff28!important}
 .riff.rf-home .rf-quick .image-wrapper {
     width:64px!important;height:64px!important;min-width:64px!important;border-radius:0!important;
-    padding:0!important;margin:0!important;box-shadow:2px 0 10px #0002;
+    padding:0!important;margin:0!important;box-shadow:none;
 }
 .riff.rf-home .rf-quick .image-wrapper ytmusic-thumbnail-renderer {width:64px!important;height:64px!important}
 .riff.rf-home .rf-quick ytmusic-two-row-item-renderer .details {
@@ -127,7 +128,7 @@ html.riff {
 #riff button {
     appearance:none;display:flex;align-items:center;justify-content:center;flex-shrink:0;
     gap:12px;font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0;
-    transition:background .14s,color .14s,transform .12s;
+    touch-action:manipulation;
 }
 #riff button:active {transform:scale(.97)}
 #riff button:focus-visible {outline:2px solid var(--accent);outline-offset:0}
@@ -136,7 +137,7 @@ html.riff {
 #riff svg.solid {fill:currentColor;stroke-width:1}
 #riff .rf-side {
     position:fixed;left:0;top:0;bottom:0;width:var(--rail);background:var(--night);
-    z-index:12;padding:0 13px 10px;display:flex;flex-direction:column;overflow:auto;scrollbar-width:none
+    z-index:12;padding:0 13px 10px;display:flex;flex-direction:column;overflow:auto;scrollbar-width:none;contain:layout paint style
 }
 .rf-has-track #riff .rf-side {bottom:var(--bar)}
 #riff .rf-logo {
@@ -177,7 +178,7 @@ html.riff {
 #riff #riff-player {
     position:fixed;left:0;right:0;bottom:0;height:var(--bar);background:#101012;border-top:1px solid #ffffff0f;
     display:grid;grid-template-columns:1fr minmax(345px,40%) 1fr;padding:0 23px;gap:18px;align-items:center;
-    z-index:15;box-shadow:0 -8px 26px #00000014
+    z-index:15;contain:layout paint style
 }
 html:not(.rf-has-track):not(.riff-compact) #riff-player,.rf-ad:not(.riff-compact) #riff #riff-player {display:none!important}
 #riff .rf-song,#riff .rf-info,#riff .rf-controls,#riff .rf-tools,#riff .rf-seek {display:flex;align-items:center;gap:12px;min-width:0}
@@ -316,3 +317,18 @@ html:not(.rf-has-track):not(.riff-compact) #riff-player,.rf-ad:not(.riff-compact
     min-height:46px!important;scrollbar-width:none!important
 }
 .riff ytmusic-search-page ytmusic-chip-cloud-renderer #chips::-webkit-scrollbar {display:none!important}
+
+/* Keep the player and sidebar independent of feed layout and painting. */
+.riff #riff .rf-panel {contain:layout paint style}
+.riff #riff .rf-panel[hidden] {display:block!important;visibility:hidden;pointer-events:none}
+.riff #riff .rf-side,.riff #riff #riff-player {isolation:isolate}
+.riff #riff .rf-seek {contain:layout paint}
+.riff ytmusic-app-layout > #content :is(.ytLightTouchFeedbackShapeTouchLight,.ytLightTouchFeedbackShapeHoverLight) {
+    display:none!important
+}
+.riff ytmusic-app-layout > #content :is(.ytBadgeShapeThumbnailBadgeRedesign,.ytSpecButtonShapeNextEnableBackdropFilterExperiment) {
+    -webkit-backdrop-filter:none!important;backdrop-filter:none!important
+}
+.riff ytmusic-app-layout > #content :is(.image-wrapper,.thumbnail-overlay,ytmusic-play-button-renderer) {
+    transition-duration:0s!important;
+}

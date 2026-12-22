@@ -58,6 +58,7 @@
         return b;
     }
     function describe(b,label){
+        if(b.title===label)return;
         b.title=label;
         b.setAttribute('aria-label',label);
     }
@@ -72,6 +73,7 @@
         const el=node('img','',parent);
         el.alt='';
         el.loading='lazy';
+        el.decoding='async';
         if(url)el.src=url;
         return el;
     }
@@ -157,49 +159,107 @@
     const mini=btn(tools,'rf-mini','Mini player  ⇧⌘M','mini','mini');
     let local='', current=null, lastMsg='', lastRecent='', busySeek=false, busyVol=false;
     let standard=init.standard, compact=init.compact;
-    const layout=()=>$('ytmusic-app-layout');
-    const bar=()=>$('ytmusic-player-bar,ytmusic-miniplayer');
-    const video=()=>$('video.html5-main-video')||$('video,audio');
-
-    const inAd=()=>!!$('#movie_player.ad-showing, #movie_player.ad-interrupting, ytmusic-player-bar[is-ad]');
+    // A watch page can contain tens of thousands of nodes. Locate the media
+    // elements once and rebind if YouTube replaces them on navigation.
+    let layoutNode, barNode, videoNode, guideNode;
+    const layout=()=>layoutNode?.isConnected ? layoutNode : (layoutNode=document.getElementById('layout')||$('ytmusic-app-layout'));
+    const bar=()=>barNode?.isConnected ? barNode : (barNode=$('ytmusic-player-bar,ytmusic-miniplayer',layout()));
+    const guide=()=>guideNode?.isConnected ? guideNode : (guideNode=document.getElementById('guide-renderer')||$('ytmusic-guide-renderer'));
+    const video=()=>{
+        if(videoNode?.isConnected)return videoNode;
+        const movie=document.getElementById('movie_player');
+        return videoNode=$('video.html5-main-video',movie)||$('video,audio',movie)||$('video.html5-main-video')||$('video,audio');
+    };
+    const inAd=()=>{
+        const classes=document.getElementById('movie_player')?.classList;
+        return !!(classes?.contains('ad-showing')||classes?.contains('ad-interrupting')||bar()?.hasAttribute('is-ad'));
+    };
     const clean=e=>e?.textContent?.trim().replace(/\s+/g,' ')||'';
-    const isFav=id=>data.favorites.some(track=>track.id===id);
+    const favoriteIDs=new Set(data.favorites.map(t=>t.id));
+    const isFav=id=>favoriteIDs.has(id);
+    function updateHeart(){
+        const saved=isFav(current?.id);
+        heart.classList.toggle('on',saved);
+        describe(heart,saved?'Remove from Favorites  ⌘L':'Add to Favorites  ⌘L');
+    }
     function favorite(row=current) {
         if(!row?.id){notify('Play a song to add it to Favorites');return}
-        if(isFav(row.id))data.favorites=data.favorites.filter(t=>t.id!==row.id);
-        else data.favorites.unshift(row);
+        if(isFav(row.id)){
+            favoriteIDs.delete(row.id);
+            data.favorites=data.favorites.filter(t=>t.id!==row.id);
+        } else {
+            favoriteIDs.add(row.id);
+            data.favorites=[row,...data.favorites];
+        }
+        updateHeart();
+        if(local==='favorites')drawPanel();
+        else if(rendered==='recent')paintSelection();
         save();
-        heart.classList.toggle('on',isFav(current?.id));
-        if(local)drawPanel();
         notify(isFav(row.id)?'Added to Favorites':'Removed from Favorites');
     }
     function select(row) {
         if(row.id===current?.id){ command('play');return }
         if(!validID(row.id))return;
-        const link=all('a[href*="watch?"]').find(a=>new URL(a.href,location.href).searchParams.get('v')===row.id);
+        const link=$('a[href*="watch?v='+row.id+'"],a[href*="&v='+row.id+'"]');
         closePanel();
         if(link)link.click();
         else location.assign('/watch?v='+row.id);
     }
+    // Keep at most one local list. The array identity changes only on edits.
+    // The queue is live, so never reuse it across opens.
+    let rendered='', renderedData=null, renderedRows=[];
+    const pendingRows=new WeakMap();
+    const rowObserver=new IntersectionObserver(changes=>{
+        for(const entry of changes){
+            if(!entry.isIntersecting)continue;
+            const line=entry.target;
+            rowObserver.unobserve(line);
+            if(line.isConnected)pendingRows.get(line)?.();
+            pendingRows.delete(line);
+        }
+    },{root:panel, rootMargin:'600px 0px'});
+    function paintSelection(){
+        for(const {line, num, row, i, toggle} of renderedRows){
+            const active=row.id===current?.id;
+            if(line.classList.contains('active')!==active){
+                line.classList.toggle('active',active);
+                num.textContent=active?'':String(i+1);
+                if(active)mark(num);
+            }
+            toggle.classList.toggle('on',isFav(row.id));
+        }
+    }
     function closePanel(){
-        local='';
+        if(!local)return;
+        if(local==='queue'){
+            rowObserver.disconnect();
+            panel.replaceChildren();
+            rendered='';
+        }
+        const clear=$('.rf-clear',panel);
+        if(clear?.dataset.confirm){delete clear.dataset.confirm;clear.textContent='Clear history'}
         panel.hidden=true;
-        panel.replaceChildren();
+        local='';
         syncTabs();
     }
     function openPanel(key){
         if(standard)toggleLayout();
         if(local===key){closePanel();return}
         local=key;
+        if(key==='queue'||rendered!==key||renderedData!==data[key]){
+            if(rendered)panel.scrollTop=0;
+            drawPanel();
+        } else paintSelection();
         panel.hidden=false;
-        drawPanel();
-        panel.scrollTop=0;
         syncTabs();
     }
     function drawPanel(){
-        const savedTop=panel.scrollTop;
-        panel.replaceChildren();
-        const head=node('div','rf-head',panel);
+        rowObserver.disconnect();
+        rendered=local;
+        renderedData=data[local];
+        renderedRows=[];
+        const content=document.createDocumentFragment();
+        const head=node('div','rf-head',content);
         const isQueue=local==='queue', f=local==='favorites';
         const label=isQueue?'Queue':f?'Favorites':'Recently Played';
         const hero=node('div','rf-hero '+local,head);
@@ -208,11 +268,11 @@
         node('div','rf-label',heading,isQueue?'YouTube Music':'On this Mac');
         node('h1','',heading,label);
         btn(head,'rf-x','Close','close',closePanel);
-        const entries=isQueue?all('ytmusic-player-queue-item').map(el=>({
+        const entries=isQueue?all('ytmusic-player-queue-item',document.getElementById('player-page')||document).map(el=>({
             el,title:clean($('.song-title',el)),artist:clean($('.byline',el)),img:$('img',el)?.src,
             active:el.hasAttribute('selected'),duration:clean($('.duration',el))
         })).filter(row=>row.title):data[local];
-        const rows=node('div','rf-rows',panel);
+        const rows=node('div','rf-rows',content);
         if(!entries.length){
             node('h2','',rows,isQueue?'Your queue is empty':f?'No favorites yet':'No recent songs');
             node('p','',rows,isQueue?'Play a song to see what’s up next.':f?'Click the heart beside a playing song to save it here.':'Songs you play in Riff will appear here.');
@@ -226,9 +286,10 @@
                 });
                 b.textContent='Clear history';
             }
-            entries.forEach((row,i)=>{
+            // Reserve the entire scroll range, but construct controls only near the viewport.
+            function fill(line,row,i){
                 const active=isQueue?row.active:row.id===current?.id;
-                const line=node('div','rf-row'+(active?' active':''),rows);
+                if(active)line.classList.add('active');
                 const entry=btn(line,'rf-entry',row.title,null,()=>{
                     if(!isQueue)select(row);
                     else if(active)command('play');
@@ -242,16 +303,27 @@
                 node('strong','',text,row.title);
                 node('span','',text,row.artist);
                 if(isQueue)node('span','rf-len',line,row.duration);
-                else btn(line,'rf-heart'+(isFav(row.id)?' on':''),'Toggle favorite','favorite',()=>favorite(row));
+                else {
+                    const toggle=btn(line,'rf-heart'+(isFav(row.id)?' on':''),'Toggle favorite','favorite',()=>favorite(row));
+                    renderedRows.push({line,num,row,i,toggle});
+                }
+            }
+            entries.forEach((row,i)=>{
+                const line=node('div','rf-row',rows);
+                if(i<16)fill(line,row,i);
+                else {
+                    pendingRows.set(line,()=>fill(line,row,i));
+                    rowObserver.observe(line);
+                }
             });
         }
-        panel.scrollTop=savedTop;
+        panel.replaceChildren(content);
     }
     let listKey='';
     function updateLists(){
-        const playlists=all('ytmusic-guide-entry-renderer:not([is-primary])').filter(e=>clean(e));
+        const playlists=all('ytmusic-guide-entry-renderer:not([is-primary])',guide()).filter(e=>clean(e));
         const tracks=data.recent.slice(0,8);
-        const key=playlists.map(e=>clean(e)).join('|')+tracks.map(t=>t.id+t.img).join('|');
+        const key=playlists.length ? playlists.map(e=>clean(e)).join('|') : tracks.map(t=>t.id+t.img).join('|');
         if(key===listKey)return;
         listKey=key;
         lists.replaceChildren();
@@ -282,28 +354,39 @@
     function paint(el,val,max){
         if(!max || !Number.isFinite(val))val=0;
         const percent=Math.max(0,Math.min(100,val/max*100))||0;
-        el.style.setProperty('--pos',percent+'%');
-        el.value=val;
+        const step=Math.round(percent*10);
+        if(step===el.riffStep && +el.max===el.riffMax)return;
+        el.riffMax=+el.max;
+        el.riffStep=step;
+        el.style.setProperty('--pos',step/10+'%');
+        if(+el.value!==val)el.value=val;
     }
-    function timeUpdate(){
-        if(standard)return;
-        const v=video();
-        if(!v)return;
+    let lastSecond=-1, lastDuration=-1;
+    function timeUpdate(v=video()){
+        if(standard || !v || busySeek)return;
         const total=Number.isFinite(v.duration)?v.duration:0;
         const second=Math.floor(v.currentTime);
-        if(!busySeek){
-            if(position.max!=total)position.max=total;
-            position.disabled=!total||inAd();
-            paint(position,v.currentTime,total);
-            if(elapsed.textContent!==clock(second))elapsed.textContent=clock(second);
-            if(duration.textContent!==clock(total))duration.textContent=clock(total);
+        if(lastDuration!==total){
+            lastDuration=total;
+            position.max=total;
+            position.riffStep=null;
+            duration.textContent=clock(total);
         }
-        if(!busyVol){
-            paint(volume,v.muted?0:v.volume,1);
-            iconSet(mute,(v.muted||!v.volume)?'mute':'volume',v.muted?'Unmute':'Mute');
+        const disabled=!total||inAd();
+        if(position.disabled!==disabled)position.disabled=disabled;
+        paint(position,v.currentTime,total);
+        if(lastSecond!==second){
+            lastSecond=second;
+            elapsed.textContent=clock(second);
         }
     }
+    function volumeUpdate(v=video()){
+        if(standard||!v||busyVol)return;
+        paint(volume,v.muted?0:v.volume,1);
+        iconSet(mute,(v.muted||!v.volume)?'mute':'volume',v.muted?'Unmute':'Mute');
+    }
     position.oninput=()=>{
+        lastSecond=-1;
         busySeek=true;
         paint(position,+position.value,+position.max);
         elapsed.textContent=clock(+position.value);
@@ -352,18 +435,24 @@
         syncTrack();
     }
     function command(key){
-        const v=video();
+        let v;
         switch(key){
         case 'home':case 'explore':case 'library':{
             const index=['home','explore','library'].indexOf(key);
             closePanel();
-            const link=all('ytmusic-guide-entry-renderer[is-primary]')[index]||all('ytmusic-guide-entry-renderer')[index];
-            if(link)link.click();
+            const root=guide();
+            const link=all('ytmusic-guide-entry-renderer[is-primary]',root)[index]||all('ytmusic-guide-entry-renderer',root)[index];
+            if(link){
+                syncTabs(key);
+                link.click();
+                clearTimeout(navTimeout);
+                navTimeout=setTimeout(()=>syncTabs(),1200);
+            }
             else if(index===0)$('ytmusic-logo a')?.click();
             else notify('Open YouTube Music with ⇧⌘Y to continue');
             break;
         }
-        case 'navigate':bind();later();break;
+        case 'navigate':navigate();break;
         case 'search':search();break;
         case 'queue':case 'recent':case 'favorites':openPanel(key);break;
         case 'favorite':favorite();break;
@@ -377,12 +466,14 @@
             break;
         case 'layout':toggleLayout();break;
         case 'skip':case 'rewind':
+            v=video();
             if(v&&!inAd()&&Number.isFinite(v.duration))v.currentTime=Math.max(0,Math.min(v.duration,v.currentTime+(key==='skip'?10:-10)));
             break;
-        case 'mute':if(v){if(!v.volume)v.volume=.5;else v.muted=!v.muted}break;
+        case 'mute':v=video();if(v){if(!v.volume)v.volume=.5;else v.muted=!v.muted}break;
         case 'play':case 'details':case 'next':case 'previous':case 'shuffle':case 'repeat':{
             if(key==='details' && compact){native('mini');return}
             if(key==='details' && local)closePanel();
+            v=video();
             if(!current&&!v?.currentSrc){if(compact)native('mini');search();return}
             const button=control(key);
             if(button)button.click();
@@ -395,8 +486,9 @@
         }
     }
     window.riff=command;
-    function syncTabs(){
-        const active=local||({'/':'home','/explore':'explore','/library':'library'}[location.pathname]);
+    let navTimeout;
+    function syncTabs(requested){
+        const active=requested||local||({'/':'home','/explore':'explore','/library':'library'}[location.pathname]);
         for(const [key,b] of Object.entries(tabs))b.classList.toggle('active',key===active);
         queue.classList.toggle('on',local==='queue');
     }
@@ -416,7 +508,7 @@
         const root=bar(), v=video();
         if(!root)return;
         const playing=!!v&&!v.paused&&!v.ended;
-        const selected=$('ytmusic-player-queue-item[selected]');
+        const selected=$('ytmusic-player-queue-item[selected]',document.getElementById('player-page'));
         const meta=navigator.mediaSession?.metadata;
         const songName=clean($('.title,.ytmusicTrackInfoTitle',root))||clean($('[class*="SongTitle"],[class*="TrackTitle"]',root))||clean($('.song-title',selected))||meta?.title||'';
         const byline=clean($('.byline,.ytmusicTrackInfoByline',root))||clean($('.byline',selected))||meta?.artist||'';
@@ -458,13 +550,15 @@
         if(standard)return;
         html.classList.toggle('rf-has-track',exists||ad);
         html.classList.toggle('rf-ad',ad);
-        title.textContent=current?.title||'Nothing playing';
-        artist.textContent=current?.artist||'Search YouTube Music';
+        const label=current?.title||'Nothing playing';
+        const subtitle=current?.artist||'Search YouTube Music';
+        if(title.textContent!==label)title.textContent=label;
+        if(artist.textContent!==subtitle)artist.textContent=subtitle;
         if(image&&coverImg.getAttribute('src')!==image)coverImg.src=image;
-        coverImg.hidden=!current||!image;
-        heart.disabled=!current?.id;
-        heart.classList.toggle('on',isFav(current?.id));
-        describe(heart,isFav(current?.id)?'Remove from Favorites  ⌘L':'Add to Favorites  ⌘L');
+        const hideArt=!current||!image;
+        if(coverImg.hidden!==hideArt)coverImg.hidden=hideArt;
+        if(heart.disabled!==!current?.id)heart.disabled=!current?.id;
+        updateHeart();
         iconSet(play,playing?'pause':'play',playing?'Pause':'Play');
         const mode=root.getAttribute('repeat-mode');
         const pressed=el=>el?.getAttribute('aria-pressed')==='true'||el?.hasAttribute('active')||$('[aria-pressed="true"]',el);
@@ -472,54 +566,102 @@
         repeat.classList.toggle('one',mode==='ONE');
         shuffle.classList.toggle('on',!!pressed(control('shuffle'))||root.hasAttribute('shuffle-on'));
         const queueKey=id+'|'+songName+'|'+image;
-        if(local==='queue' && lastQueueKey!==queueKey || local && !same)drawPanel();
+        if(local==='queue'&&lastQueueKey!==queueKey)drawPanel();
+        else if(local==='recent'||local==='favorites'){
+            if(renderedData!==data[local])drawPanel();
+            else if(lastQueueKey!==queueKey)paintSelection();
+        }
         lastQueueKey=queueKey;
-        timeUpdate();
+        timeUpdate(v);
+        volumeUpdate(v);
     }
-    let timer;
-    function schedule(){
-        if(timer)return;
-        timer=setTimeout(()=>{timer=0;syncTrack()},100);
-    }
-    function refresh(){
-        syncTabs();
-        const home=location.pathname==='/';
-        html.classList.toggle('rf-home',home);
-        const first=home?$('ytmusic-browse-response ytmusic-carousel-shelf-renderer'):null;
-        const tiles=first&&all('ytmusic-two-row-item-renderer',first);
-        if(tiles?.length>=6 && !$('.music-video',first) && !first.classList.contains('rf-quick')){
-            first.classList.add('rf-quick');
-            first.addEventListener('click',e=>{
-                if(!html.classList.contains('rf-home')||standard||e.target.closest('a,button,ytmusic-play-button-renderer'))return;
-                const tile=e.target.closest('ytmusic-two-row-item-renderer');
-                if(tile)$('a.image-wrapper',tile)?.click();
-            });
+
+    // Merge event bursts before paint. WebKit pauses animation frames in
+    // hidden windows, but navigation and the macOS menu still need updates.
+    function batch(update){
+        let pending=false, frame, timeout;
+        function flush(){
+            if(!pending)return;
+            cancelAnimationFrame(frame);
+            clearTimeout(timeout);
+            pending=false;
+            update();
         }
-        updateLists();
-        schedule();
+        document.addEventListener('visibilitychange',flush);
+        return ()=>{
+            if(pending)return;
+            pending=true;
+            if(document.hidden)queueMicrotask(flush);
+            else {
+                frame=requestAnimationFrame(flush);
+                // Occluded Mac windows can stop drawing before visibility changes.
+                timeout=setTimeout(flush,80);
+            }
+        };
     }
-    let refreshTimer;
-    function later(){
-        if(!refreshTimer)refreshTimer=setTimeout(()=>{refreshTimer=0;refresh()},120);
+    const schedule=batch(syncTrack);
+
+    function decorateHome(){
+        if(location.pathname!=='/')return;
+        const first=$('ytmusic-carousel-shelf-renderer',document.getElementById('browse-page')||$('ytmusic-browse-response'));
+        if(!first)return false;
+        if(first.classList.contains('rf-quick'))return true;
+        const tiles=first.getElementsByTagName('ytmusic-two-row-item-renderer');
+        if(tiles.length<6)return false;
+        if($('.music-video',first))return true;
+        first.classList.add('rf-quick');
+        first.addEventListener('click',e=>{
+            if(!html.classList.contains('rf-home')||standard||e.target.closest('a,button,ytmusic-play-button-renderer'))return;
+            const tile=e.target.closest('ytmusic-two-row-item-renderer');
+            if(tile)$('a.image-wrapper',tile)?.click();
+        });
+        return true;
     }
-    let boundLayout, boundBar, boundContent;
+
+    let boundLayout, boundBar, boundGuide;
+    const refreshLists=batch(updateLists);
+    const layoutEvents=new MutationObserver(schedule);
+    const playerEvents=new MutationObserver(schedule);
+    const guideEvents=new MutationObserver(refreshLists);
     function bind(){
-        if(!layout()||!bar())return false;
-        if(boundLayout!==layout()){
-            boundLayout=layout();
-            new MutationObserver(later).observe(boundLayout,{attributes:true,attributeFilter:['player-ui-state','player-page-open','player-visible']});
+        const base=layout(), player=bar(), menu=guide();
+        if(!base||!player)return false;
+        if(boundLayout!==base){
+            layoutEvents.disconnect();
+            boundLayout=base;
+            layoutEvents.observe(base,{attributeFilter:['player-ui-state','player-page-open','player-visible']});
         }
-        if(boundBar!==bar()){
-            boundBar=bar();
-            new MutationObserver(schedule).observe(boundBar,{attributes:true,subtree:true,attributeFilter:['repeat-mode','shuffle-on','is-ad','src']});
+        if(boundBar!==player){
+            playerEvents.disconnect();
+            boundBar=player;
+            playerEvents.observe(player,{subtree:true,attributeFilter:['repeat-mode','shuffle-on','is-ad','src']});
         }
-        const content=$('ytmusic-app-layout > #content');
-        if(content && boundContent!==content){
-            boundContent=content;
-            new MutationObserver(later).observe(content,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
+        if(boundGuide!==menu){
+            guideEvents.disconnect();
+            boundGuide=menu;
+            if(menu)guideEvents.observe(menu,{subtree:true,childList:true});
+            refreshLists();
         }
         return true;
     }
+
+    // The feed may keep appending rows indefinitely. Never observe the whole
+    // feed after startup. Recheck the top shelf only as a route loads.
+    let retryHome;
+    function updateRoute(){
+        bind();
+        syncTabs();
+        const home=location.pathname==='/';
+        html.classList.toggle('rf-home',home);
+        clearTimeout(retryHome);
+        if(home&&!decorateHome()){
+            retryHome=setTimeout(()=>{
+                if(!decorateHome())retryHome=setTimeout(decorateHome,1800);
+            },600);
+        }
+        if(videoNode?.currentSrc)schedule();
+    }
+    const navigate=batch(updateRoute);
     document.addEventListener('keydown',e=>{
         if(standard || e.metaKey||e.altKey||e.ctrlKey||e.shiftKey)return;
         if(e.key==='Escape'&&local){closePanel();e.preventDefault();e.stopImmediatePropagation();return}
@@ -530,33 +672,41 @@
     },true);
     document.addEventListener('focusin',e=>{if(local&&e.target.closest('ytmusic-search-box'))closePanel()});
     document.addEventListener('click',e=>{
-        if(e.target.closest('#riff'))return;
         if(local&&e.target.closest('ytmusic-nav-bar'))closePanel();
-        setTimeout(refresh,180);
     },true);
     document.addEventListener('timeupdate',e=>{
-        if(e.target!==video())return;
-        timeUpdate();
-        if(!current || (current.id && lastRecent!==current.id) || (!standard&&inAd()!==html.classList.contains('rf-ad')))schedule();
+        const v=e.target;
+        if(v!==video())return;
+        timeUpdate(v);
+        if((current?.id&&lastRecent!==current.id&&v.currentTime>0.45)||
+           (!standard&&inAd()!==html.classList.contains('rf-ad')))schedule();
     },true);
     for(const ev of ['play','pause','playing','ended','loadedmetadata','emptied','durationchange','seeked']){
-        document.addEventListener(ev,()=>{schedule();setTimeout(schedule,650)},true);
+        document.addEventListener(ev,e=>{
+            if(e.target.matches?.('video.html5-main-video'))videoNode=e.target;
+            if(e.target!==video())return;
+            if(ev==='play'||ev==='pause'){
+                const paused=e.target.paused;
+                iconSet(play,paused?'play':'pause',paused?'Play':'Pause');
+            }
+            schedule();
+        },true);
     }
-    document.addEventListener('volumechange',timeUpdate,true);
-    for(const ev of ['yt-navigate-finish','yt-page-data-updated','ytmusic-navigate-finish','popstate','pageshow']){
-        window.addEventListener(ev,()=>{bind();later()},true);
+    document.addEventListener('volumechange',e=>{if(e.target===video())volumeUpdate(e.target)},true);
+    for(const ev of ['yt-navigate-finish','yt-page-data-updated','ytmusic-navigate-finish','popstate','pageshow','load']){
+        window.addEventListener(ev,navigate);
     }
-    if(window.navigation)window.navigation.addEventListener('currententrychange',later);
+    if(window.navigation)window.navigation.addEventListener('currententrychange',navigate);
     function ready(){
         if(!bind())return false;
         html.classList.toggle('riff',!standard);
         if(compact)command('compact');
-        refresh();
+        updateRoute();
         syncTrack();
         native('ready');
         return true;
     }
-    if($('title'))new MutationObserver(later).observe($('title'),{childList:true});
+    if($('title'))new MutationObserver(navigate).observe($('title'),{childList:true});
     if(!ready()){
         const observer=new MutationObserver(()=>{if(ready())observer.disconnect()});
         observer.observe(document.body,{childList:true,subtree:true});
