@@ -1,162 +1,186 @@
 import AppKit
 import WebKit
 
+struct Playback: Decodable {
+  let playing: Bool, ad: Bool, time: Double, total: Double, volume: Double, muted: Bool
+  let item: Item?
+  let shuffle: Bool?
+  let repeatMode: String?
+  enum CodingKeys: String, CodingKey {
+    case playing, ad, time, total, volume, muted, item, shuffle
+    case repeatMode = "repeat"
+  }
+}
+struct Stop {
+  let route: Route
+  let offset: CGFloat
+  let shelves: [Int: Int]
+}
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate,
-  WKUIDelegate, WKScriptMessageHandlerWithReply
+  WKUIDelegate, NSSearchFieldDelegate
 {
   let home = URL(string: "https://music.youtube.com/")!
   let window = NSWindow(
     contentRect: NSRect(x: 0, y: 0, width: 1240, height: 800),
-    styleMask: [.titled, .resizable, .closable, .miniaturizable],
-    backing: .buffered, defer: false)
+    styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
   let config = WKWebViewConfiguration()
   lazy var web = WKWebView(frame: window.contentView!.bounds, configuration: config)
-  let world = WKContentWorld.defaultClient
-  let overlay = NSView()
-  let message = NSTextField(labelWithString: "")
-  let spinner = NSProgressIndicator()
-  let retry = NSButton()
-  var compact = false
+  lazy var ui = Interface(self)
+  let scroll = NSScrollView(), table = ListTable()
+  let webBar = Pane(coal), returnButton = Button(),
+    webLabel = text("YouTube Music", 13, .medium, muted)
+  let script = try! String(
+    contentsOf: Bundle.main.url(forResource: "player", withExtension: "js")!, encoding: .utf8)
+  var compact = false, standard = false, isMusic = false, signedIn = false, hasPlayer = false,
+    advert = false
+  var signingIn = false, forceWeb = false
   var regularFrame = NSRect.zero
-  var isMusic = false
-  var hasPlayer = false
-  var nowPlaying = ""
-  var playing = false
+  var nowPlaying = "", playing = false
   var status: NSStatusItem?
-  var menuSong: NSMenuItem?
-  var menuPlay: NSMenuItem?
-  var menuMini: NSMenuItem?
-  var menuLayout: NSMenuItem?
-  var standard = false
+  var menuSong: NSMenuItem?, menuPlay: NSMenuItem?, menuMini: NSMenuItem?, menuLayout: NSMenuItem?
   var reloadAttempt: Date?
-  var urlObserver: NSKeyValueObservation?
+  var route = Route.home, page = Page(title: "Home"), past = [Stop](), future = [Stop]()
+  var rows = [Row](), offsets = [Int: Int](), notice: (String, String)?
+  var pages = [Route: Page](), age = [Route](), loadingMore = false
+  var accountPages = Set<Route>(), request: URLSessionDataTask?, generation = 0
+  var version = "1.20251201.01.00"
+  var favorites = [Item](), recent = [Item](), favoriteIDs = Set<String>(), playlists = [Item](),
+    queue = [Item]()
+  var current: Item?, pending: Item?, statusValue: Playback?
+  var lastRecent = "", polling = false, loadNumber = 0, sessionNumber = 0
+  var timer: Timer?, keys: Any?, refreshWork: DispatchWorkItem?
+  let toast = text("", 13, .semibold)
+  var toastWork: DispatchWorkItem?
   var library: String {
     get { UserDefaults.standard.string(forKey: "collection") ?? "{}" }
     set { UserDefaults.standard.set(newValue, forKey: "collection") }
   }
-
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.appearance = NSAppearance(named: .darkAqua)
     window.title = "Riff"
     window.titlebarAppearsTransparent = true
     window.titlebarSeparatorStyle = .none
-    window.backgroundColor = NSColor(srgbRed: 0.056, green: 0.056, blue: 0.065, alpha: 1)
-    window.minSize = NSSize(width: 930, height: 590)
+    window.backgroundColor = coal
+    window.minSize = NSSize(width: 930, height: 625)
     window.isReleasedWhenClosed = false
     window.delegate = self
     window.center()
     if let saved = UserDefaults.standard.string(forKey: "normalFrame") {
       window.setFrame(from: saved)
     }
-    // Music rejects the bare AppleWebKit identifier. Keep WebKit's own engine and OS information.
     let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
-    config.applicationNameForUserAgent =
-      "Version/\(major >= 26 ? major : major + 3).0 Safari/605.1.15"
+    config.applicationNameForUserAgent = "Version/\(major >= 26 ? major:major+3).0 Safari/605.1.15"
     config.mediaTypesRequiringUserActionForPlayback = []
     config.preferences.inactiveSchedulingPolicy = .throttle
     #if TEST
       config.websiteDataStore = .nonPersistent()
-      library = "{}"
+      configureTest()
     #endif
-    let controller = config.userContentController
-    controller.addScriptMessageHandler(self, contentWorld: world, name: "riff")
-    func resource(_ file: String) -> String {
-      try! String(
-        contentsOf: Bundle.main.url(forResource: file, withExtension: nil)!, encoding: .utf8)
+    if let saved = try? JSONDecoder().decode(CollectionData.self, from: Data(library.utf8)) {
+      recent = saved.recent ?? []
+      favorites = saved.favorites ?? []
+      favoriteIDs = Set(favorites.map(\.id))
     }
-    let css = String(data: try! JSONEncoder().encode(resource("player.css")), encoding: .utf8)!
-    let source =
-      "if (location.origin === 'https://music.youtube.com') { const riffCSS = " + css + ";\n"
-      + resource("player.js") + "\n}"
-    controller.addUserScript(
-      WKUserScript(source: source, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: world)
-    )
     web.navigationDelegate = self
     web.uiDelegate = self
-    urlObserver = web.observe(\.url, options: [.new]) { [weak self] _, _ in
-      DispatchQueue.main.async { self?.send("navigate") }
-    }
-    web.autoresizingMask = [.width, .height]
-    web.allowsBackForwardNavigationGestures = true
-    web.underPageBackgroundColor = window.backgroundColor!
-    window.contentView!.addSubview(web)
-    setupOverlay()
+    web.underPageBackgroundColor = coal
+    let root = window.contentView!
+    root.wantsLayer = true
+    root.clipsToBounds = true
+    setupTable()
+    root.add(web, webBar, ui)
+    ui.frame = root.bounds
+    ui.autoresizingMask = [.width, .height]
+    returnButton.caption("‹    Back to Riff")
+    returnButton.normal = color(0xffffff, 0.10)
+    returnButton.handler = { [weak self] in self?.send("layout") }
+    webBar.add(returnButton, webLabel)
+    toast.alignment = .center
+    toast.fill(color(0x39393f), 12)
+    toast.isHidden = true
+    ui.addSubview(toast)
     setupMenu()
+    ui.refreshLinks()
+    keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+      guard let self, self.window.isKeyWindow, !self.standard,
+        !(self.window.firstResponder is NSTextView),
+        event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
+      else { return event }
+      if event.keyCode == 49 {
+        if !event.isARepeat { self.send("play") }
+        return nil
+      }
+      if event.keyCode == 53 {
+        if self.compact { self.setCompact(false) } else { self.send("back") }
+        return nil
+      }
+      return event
+    }
+    displayWeb(false)
     #if TEST
-      configureTest()
+      if CommandLine.arguments.contains("--benchmark") {
+        startTests()
+        return
+      }
+      if CommandLine.arguments.contains("--front") {
+        window.orderFrontRegardless()
+      } else {
+        window.orderBack(nil)
+      }
     #else
       show()
     #endif
-    loading()
+    ui.layoutSubtreeIfNeeded()
+    load()
     web.load(URLRequest(url: home))
+    #if TEST
+      startTests()
+    #endif
   }
-
-  func setupOverlay() {
-    let view = window.contentView!
-    overlay.frame = view.bounds
-    overlay.autoresizingMask = [.width, .height]
-    overlay.wantsLayer = true
-    overlay.layer?.backgroundColor = window.backgroundColor!.cgColor
-    view.addSubview(overlay)
-    let icon = NSImageView(image: NSApp.applicationIconImage)
-    icon.widthAnchor.constraint(equalToConstant: 94).isActive = true
-    icon.heightAnchor.constraint(equalToConstant: 94).isActive = true
-    icon.imageScaling = .scaleProportionallyUpOrDown
-    message.font = .systemFont(ofSize: 16, weight: .medium)
-    message.textColor = .secondaryLabelColor
-    spinner.style = .spinning
-    spinner.controlSize = .small
-    retry.title = "Try Again"
-    retry.bezelStyle = .rounded
-    retry.target = self
-    retry.action = #selector(reload)
-    let row = NSStackView(views: [icon, message, spinner, retry])
-    row.orientation = .vertical
-    row.alignment = .centerX
-    row.spacing = 14
-    row.translatesAutoresizingMaskIntoConstraints = false
-    overlay.addSubview(row)
-    row.centerXAnchor.constraint(equalTo: overlay.centerXAnchor).isActive = true
-    row.centerYAnchor.constraint(equalTo: overlay.centerYAnchor).isActive = true
+  func tell(_ s: String) {
+    toastWork?.cancel()
+    toast.stringValue = s
+    let width = min(ui.bounds.width - 32, toast.intrinsicContentSize.width + 38)
+    toast.place((ui.bounds.width - width) / 2, max(4, ui.bounds.height - 148), width, 38)
+    toast.isHidden = false
+    let work = DispatchWorkItem { [weak self] in self?.toast.isHidden = true }
+    toastWork = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2.3, execute: work)
   }
-  func loading() {
-    overlay.isHidden = false
-    message.stringValue = "Opening YouTube Music…"
-    retry.isHidden = true
-    spinner.isHidden = false
-    spinner.startAnimation(nil)
+  func displayWeb(_ value: Bool) {
+    if value { setCompact(false) }
+    standard = value
+    ui.isHidden = value
+    webBar.isHidden = !value
+    web.setAccessibilityHidden(!value)
+    web.isHidden = !value && hasPlayer
+    sizeWeb()
+    window.makeFirstResponder(value ? web : table)
+    menuLayout?.title = value ? "Use Riff Layout" : "Use YouTube Music Layout"
+    webLabel.stringValue =
+      advert ? "Advertisement" : (isMusic ? "YouTube Music" : web.url?.host ?? "YouTube Music")
+    returnButton.isEnabled = !advert
   }
-  func finishLoading() {
-    guard !overlay.isHidden, !spinner.isHidden else { return }
-    spinner.stopAnimation(nil)
-    overlay.isHidden = true
+  func sizeWeb() {
+    guard !compact, let root = window.contentView else { return }
+    let w = root.bounds.width
+    let h = root.bounds.height
+    web.place(0, 0, w, h - 44)
+    webBar.place(0, h - 44, w, 44)
+    returnButton.place(14, 7, 128, 30)
+    webLabel.place(160, 13, w - 180, 20)
   }
-  func failed(_ error: String) {
-    setCompact(false)
-    spinner.stopAnimation(nil)
-    spinner.isHidden = true
-    overlay.isHidden = false
-    retry.isHidden = false
-    message.stringValue = error
-  }
-  @objc func reload() {
-    setCompact(false)
-    loading()
-    if web.url?.host == "music.youtube.com" {
-      web.reload()
-    } else {
-      web.load(URLRequest(url: home))
-    }
+  func windowDidResize(_ notification: Notification) {
+    if window.contentView?.subviews.isEmpty == false { sizeWeb() }
   }
   @objc func show() {
     NSApp.activate(ignoringOtherApps: true)
     window.makeKeyAndOrderFront(nil)
-    window.makeFirstResponder(web)
   }
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
   {
     show()
-    return false
+    return true
   }
   func applicationWillTerminate(_ notification: Notification) {
     if !compact && !window.styleMask.contains(.fullScreen) {
@@ -169,13 +193,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
   }
   func setCompact(_ value: Bool) {
     guard compact != value, !window.styleMask.contains(.fullScreen) else { return }
-    if value && (!isMusic || standard || !hasPlayer) { return }
+    if value && standard { return }
     compact = value
-    if compact {
-      // Keep the Music site in desktop mode. Resizing its viewport to 434 pt
-      // switches the site to a mobile navigation layout during playback.
-      web.autoresizingMask = []
-      window.contentView?.clipsToBounds = true
+    if value {
       regularFrame = window.frame
       UserDefaults.standard.set(window.frameDescriptor, forKey: "normalFrame")
       window.minSize = NSSize(width: 390, height: 142)
@@ -185,81 +205,30 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
       window.level = .floating
       window.styleMask.remove(.resizable)
       window.setFrame(frame, display: true)
-      web.setFrameOrigin(.zero)
     } else {
       window.level = .normal
       window.styleMask.insert(.resizable)
-      window.minSize = NSSize(width: 930, height: 590)
+      window.minSize = NSSize(width: 930, height: 625)
       window.setFrame(regularFrame, display: true)
-      web.frame = window.contentView!.bounds
-      web.autoresizingMask = [.width, .height]
+      sizeWeb()
     }
+    ui.needsLayout = true
+    ui.player.refresh()
     menuMini?.title = value ? "Show Full Player" : "Show Mini Player"
-    send(value ? "compact" : "expand")
-  }
-  func send(_ action: String) {
-    guard isMusic else { return }
-    web.callAsyncJavaScript(
-      "return window.riff?.(action)", arguments: ["action": action], in: nil, in: world,
-      completionHandler: nil)
   }
   func updateTitle() {
     let name = nowPlaying.isEmpty ? "Riff" : nowPlaying
-    window.title = isMusic ? name : (web.url?.host ?? "Riff")
+    window.title = standard && !isMusic ? (web.url?.host ?? "Riff") : name
     menuSong?.title = String(name.prefix(66))
     menuPlay?.title = playing ? "Pause" : "Play"
     status?.button?.toolTip = name
   }
-  func userContentController(
-    _ userContentController: WKUserContentController, didReceive msg: WKScriptMessage,
-    replyHandler: @escaping (Any?, String?) -> Void
-  ) {
-    let origin = msg.frameInfo.securityOrigin
-    guard msg.frameInfo.isMainFrame, origin.protocol == "https", origin.host == "music.youtube.com",
-      let body = msg.body as? [String: Any], let op = body["op"] as? String
-    else {
-      replyHandler(nil, "Unknown source")
-      return
-    }
-    switch op {
-    case "load":
-      replyHandler(["collection": library, "compact": compact, "standard": standard], nil)
-      return
-    case "store":
-      if let data = body["value"] as? String, data.utf8.count <= 4_000_000 { library = data }
-    case "mediaID":
-      // On a browse page the address no longer identifies the playing song.
-      // Read only the current video's public identifier from the site player.
-      let script = """
-        (() => {
-            if (location.origin !== 'https://music.youtube.com') return '';
-            const player = document.getElementById('movie_player');
-            return player?.getVideoData?.()?.video_id || '';
-        })()
-        """
-      web.evaluateJavaScript(script) { result, _ in
-        replyHandler(result as? String ?? "", nil)
-      }
-      return
-    case "track":
-      nowPlaying = String((body["name"] as? String ?? "").prefix(180))
-      playing = body["playing"] as? Bool ?? false
-      updateTitle()
-    case "ready":
-      hasPlayer = true
-      finishLoading()
-    case "mini": setCompact(!compact)
-    case "standard":
-      setCompact(false)
-      standard = body["value"] as? Bool ?? false
-      menuLayout?.title = standard ? "Use Riff Layout" : "Use YouTube Music Layout"
-    case "back": web.goBack()
-    case "forward": web.goForward()
-    default: break
-    }
-    replyHandler(true, nil)
+  func failed(_ message: String) {
+    if standard { displayWeb(false) }
+    signingIn = false
+    hasPlayer = false
+    tell(message)
   }
-
   func inside(_ url: URL) -> Bool {
     guard url.scheme == "https", let host = url.host else { return false }
     switch host {
@@ -299,23 +268,24 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     }
   }
   func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+    sessionNumber += 1
     hasPlayer = false
-    isMusic = webView.url?.host == "music.youtube.com"
-    if !isMusic { setCompact(false) }
-    nowPlaying = ""
-    playing = false
+    isMusic = web.url?.host == "music.youtube.com"
+    if !isMusic { displayWeb(true) } else if !forceWeb { displayWeb(false) }
     updateTitle()
-    if !isMusic { finishLoading() }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-      self?.finishLoading()
-    }
   }
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    finishLoading()
     #if TEST
-      testLoaded()
+      if web.url?.host == "consent.youtube.com" {
+        web.evaluateJavaScript(
+          "Array.from(document.querySelectorAll('button')).find(b=>/reject all/i.test(b.innerText))?.click()"
+        )
+      }
     #endif
+    if isMusic { connect(sessionNumber) }
   }
+  func reload() { web.load(URLRequest(url: home)) }
+
   func webView(
     _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
     withError error: Error

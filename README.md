@@ -1,6 +1,6 @@
 # Riff
 
-A lightweight YouTube Music client for macOS. Riff uses Swift, AppKit and a single WebKit view for both the full and mini players.
+A lightweight YouTube Music client for macOS. The interface is written in Swift using AppKit. Riff uses a single WebKit view for the YouTube Music session and playback.
 
 > **Disclaimer**
 >
@@ -25,7 +25,7 @@ To install Riff, quit it with ⌘Q, run `open build` and drag `Riff.app` into Ap
 
 ## Usage
 
-Press ⌘K, type a song or artist and hit Return. Once a song is playing, click the artwork in the lower left to open the full player. Press ⌘6 to see the queue and click a song to play it.
+Click **Sign in** to use your YouTube Music account, or search and play public tracks without signing in. Press ⌘K, type a song or artist and hit Return. Once a song is playing, click the artwork in the lower left to open the full player. Press ⌘6 to see the queue and click a song to play it.
 
 Closing the window leaves Riff running. Click the waveform in the menu bar to control playback or reopen the window. Press ⌘Q to quit.
 
@@ -49,34 +49,38 @@ Closing the window leaves Riff running. Click the waveform in the menu bar to co
 
 Clicking the heart saves a song to Favorites. Recently Played keeps up to 80 songs. For each song, Riff stores the video ID, title, artist and artwork URL in the current macOS user's preferences. Both lists are shared across YouTube accounts used in Riff. They do not sync with your YouTube Music library. To clear the local history, open Recently Played and click **Clear history**.
 
-WebKit stores cookies and website data separately from your browser. YouTube Music handles playback, recommendations and account access.
+WebKit stores cookies and website data separately from your browser. Updating from Riff 1 preserves the bundle identifier and the format of both lists.
+
+## How does it work?
+
+Riff fetches public search and browse results directly from YouTube Music with `URLSession`. The requests do not include your login cookies. To show your personalized Home and Library, Riff reads the catalog data from your YouTube Music session in WebKit. It keeps up to 22 pages in memory.
+
+The main window and mini player use AppKit. For example, when you scroll through a playlist, `NSTableView` reuses the visible rows. Riff fetches and decodes the artwork in the background. When you select a song, it sends the video ID and, when available, the playlist ID to YouTube Music. The site handles streaming and the queue.
 
 ## Limitations
 
 Riff is an independent client. It requires an internet connection and the usual YouTube Music ads and subscription requirements apply. Google may restrict sign-in in embedded browsers. The mini player works outside macOS full screen.
 
-The interface depends on YouTube Music's page layout. If a change to the site breaks a control, press ⇧⌘Y to switch to the original layout.
+The catalog requests and playback controls depend on undocumented YouTube Music interfaces. Public results can differ from signed-in recommendations. Riff shows the songs and playlists returned by the service, which may be a subset of a long queue or library. Press ⇧⌘Y to access the full YouTube Music site, including videos, account settings and playlist editing. Sign-in, consent and ads use the original site.
 
 ## Testing
 
-Run the quick playback test from the repository root.
+Build the test app and run the live test from the repository root.
 
 ```sh
 ./test.sh
-(cd tests-run && ./Smoke.app/Contents/MacOS/Smoke --quick --front)
+(cd tests-run && ./Smoke.app/Contents/MacOS/Smoke --front)
 ```
 
-This opens a muted window in a temporary WebKit session, declines optional cookies if prompted in English and exercises playback, the mini player and search. Omit `--quick` to also test the queue, seeking, favorites and recent songs.
+This opens a muted window in a temporary WebKit session and declines optional cookies if prompted in English. It checks playback, the queue, seeking, favorites, history, the mini player, search and navigation. It saves screenshots to `tests-run/` and exits with a nonzero status on failure. The results depend on the live site, network speed and ads.
 
-Inspect the screenshots in `tests-run/` and the playback times in the terminal. The test records the result of each step. It does not assert that every action succeeded. The results depend on the live site, network speed and ads.
-
-To measure scrolling and clicks, run the following command after `./test.sh`.
+To measure the cost of opening a list and scrolling through it, run the following command after `./test.sh`.
 
 ```sh
-(cd tests-run && ./Smoke.app/Contents/MacOS/Smoke --benchmark --front)
+(cd tests-run && ./Smoke.app/Contents/MacOS/Smoke --benchmark)
 ```
 
-The test scrolls Home twice, makes 15 changes to the feed and opens Recently Played nine times with 80 synthetic songs. It reports frame intervals and the time from each click through layout in milliseconds. It also counts how often Riff queries the page and updates its controls. Keep the window visible during the test.
+This test runs offline. We open Recently Played with 80 synthetic songs 11 times and scroll through a list of 650 songs in 180 steps. We report the time spent updating and laying out the views in milliseconds. These measurements exclude network requests, image decoding and the time it takes to display a frame.
 
 ## License
 

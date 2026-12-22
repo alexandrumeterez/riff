@@ -93,26 +93,15 @@ extension App {
   }
   @objc func command(_ item: NSMenuItem) {
     guard let action = item.representedObject as? String else { return }
-    switch action {
-    case "show": show()
-    case "mini":
+    if action == "show" {
       show()
-      setCompact(!compact)
-    case "reload": reload()
-    case "browser":
-      if let url = web.url, url.host == home.host {
-        NSWorkspace.shared.open(url)
-      } else {
-        NSWorkspace.shared.open(home)
-      }
-    case "back": if !isMusic || !hasPlayer { web.goBack() } else { send(action) }
-    case "forward": web.goForward()
-    case "home" where !hasPlayer: web.load(URLRequest(url: home))
-    case "search", "home", "explore", "library", "favorites", "recent", "queue", "layout":
-      show()
-      setCompact(false)
-      send(action)
-    default: send(action)
+      return
     }
+    if ["home", "explore", "library", "favorites", "recent", "queue", "search", "mini", "layout"]
+      .contains(action)
+    {
+      show()
+    }
+    send(action)
   }
 }
