@@ -37,14 +37,15 @@ struct RiffControlsView: View {
             action == .toggle && fullColor
               ? coral : foreground.opacity(action == .toggle ? 0.25 : 0.09))
         }
-        .contentShape(Circle())
+        .padding(.horizontal, diameter >= 43 ? 9 : 3)
+        .contentShape(Rectangle())
     }
     .accessibilityLabel(label)
   }
 
   var body: some View {
     VStack(spacing: 0) {
-      HStack(spacing: 8) {
+      HStack(spacing: 2) {
         Link(destination: WidgetAction.open.url) {
           HStack(spacing: 7) {
             Image(systemName: "waveform")
@@ -62,21 +63,22 @@ struct RiffControlsView: View {
         control(.mini, "pip.enter", "Toggle mini player", size: 14, diameter: 32)
       }
       Spacer(minLength: 4)
-      HStack(spacing: 21) {
+      HStack(spacing: 3) {
         control(.previous, "backward.end.fill", "Previous track", size: 17, diameter: 43)
         control(.toggle, "playpause.fill", "Play or pause", size: 20, diameter: 54)
         control(.next, "forward.end.fill", "Next track", size: 17, diameter: 43)
       }
       Spacer(minLength: 2)
     }
-    .widgetURL(WidgetAction.open.url)
+    .buttonStyle(.plain)
+    .widgetURL(WidgetAction.toggle.url)
   }
 }
 
 @main
 struct RiffControls: Widget {
   var body: some WidgetConfiguration {
-    StaticConfiguration(kind: "local.riff.music.controls", provider: Provider()) { _ in
+    StaticConfiguration(kind: WidgetAction.kind, provider: Provider()) { _ in
       RiffControlsView()
         .containerBackground(for: .widget) {
           LinearGradient(

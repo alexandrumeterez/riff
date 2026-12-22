@@ -5,7 +5,14 @@ import Foundation
 enum WidgetAction: String, CaseIterable {
   case open, previous, toggle, next, queue, mini
 
-  var url: URL { URL(string: "riffmusic://controls/" + rawValue)! }
+  static let kind = "local.riff.music.controls"
+
+  #if TEST
+    private static let scheme = "riffmusictest"
+  #else
+    private static let scheme = "riffmusic"
+  #endif
+  var url: URL { URL(string: Self.scheme + "://controls/" + rawValue)! }
 
   init?(url: URL) {
     guard let value = Self.allCases.first(where: { $0.url.absoluteString == url.absoluteString })

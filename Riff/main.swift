@@ -33,6 +33,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     contentsOf: Bundle.main.url(forResource: "player", withExtension: "js")!, encoding: .utf8)
   var compact = false, standard = false, isMusic = false, signedIn = false, hasPlayer = false,
     advert = false
+  let widgetFocus = WidgetFocus()
   var readyForWidget = false
   var initialWidgetAction: WidgetAction?
   var signingIn = false, forceWeb = false
@@ -124,14 +125,18 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         startTests()
         return
       }
-      if CommandLine.arguments.contains("--front") {
-        window.orderFrontRegardless()
-      } else {
-        window.orderBack(nil)
-      }
-    #else
-      show()
     #endif
+    if initialWidgetAction == nil {
+      #if TEST
+        if CommandLine.arguments.contains("--front") {
+          window.orderFrontRegardless()
+        } else {
+          window.orderBack(nil)
+        }
+      #else
+        show()
+      #endif
+    }
     ui.layoutSubtreeIfNeeded()
     load()
     web.load(URLRequest(url: home))
@@ -181,13 +186,18 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     if window.contentView?.subviews.isEmpty == false { sizeWeb() }
   }
   @objc func show() {
+    widgetFocus.cancel()
     NSApp.activate(ignoringOtherApps: true)
     window.makeKeyAndOrderFront(nil)
   }
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
   {
-    show()
-    return true
+    // Give any accompanying open-URL event a chance to arrive first.
+    DispatchQueue.main.async { [weak self] in
+      guard let self, !self.widgetFocus.handlingPlayback, self.initialWidgetAction == nil else { return }
+      self.show()
+    }
+    return false
   }
   func applicationWillTerminate(_ notification: Notification) {
     if !compact && !window.styleMask.contains(.fullScreen) {

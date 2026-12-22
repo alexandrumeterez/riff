@@ -5,6 +5,10 @@ extension App {
   func configureTest() {
     library =
       #"{"favorites":[{"id":"00000000001","title":"Saved","artist":"Artist","img":""}],"recent":[]}"#
+    if CommandLine.arguments.contains("--cold-widget") {
+      library =
+        #"{"recent":[{"id":"JGwWNGJdvx8","title":"Test song","artist":"Artist","img":""}]}"#
+    }
     config.websiteDataStore = .nonPersistent()
     config.userContentController.addUserScript(
       WKUserScript(
@@ -35,11 +39,46 @@ extension App {
       queue.count, "web", standard, "ready", hasPlayer, "signed in", signedIn)
     fflush(stdout)
   }
+  // Go through Launch Services, including activation and reopen events.
+  @MainActor func widgetLink(_ action: WidgetAction) async {
+    let wasVisible = window.isVisible
+    let target: URL? = await withCheckedContinuation { continuation in
+      NSWorkspace.shared.open(
+        [action.url], withApplicationAt: Bundle.main.bundleURL,
+        configuration: NSWorkspace.OpenConfiguration()
+      ) { app, _ in
+        continuation.resume(returning: app?.bundleURL)
+      }
+    }
+    guard target?.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL else {
+      stopTest("widget URL dispatch")
+    }
+    await delay(0.5)
+    print(
+      "Link", action.rawValue, "visible", window.isVisible, "active", NSApp.isActive, "playing",
+      statusValue?.playing as Any)
+    fflush(stdout)
+    switch action {
+    case .previous, .toggle, .next:
+      guard window.isVisible == wasVisible && !NSApp.isActive else { stopTest("widget took focus") }
+    case .open, .queue, .mini:
+      guard window.isVisible else { stopTest("widget failed to show player") }
+    }
+  }
   func startTests() {
     Task { @MainActor in
       if CommandLine.arguments.contains("--benchmark") {
         benchmark()
         return
+      }
+      if CommandLine.arguments.contains("--cold-widget") {
+        await wait("cold widget playback") {
+          self.statusValue?.playing == true && self.current?.id == "JGwWNGJdvx8"
+            && (self.statusValue?.time ?? 0) > 1
+        }
+        guard !window.isVisible && !NSApp.isActive else { stopTest("cold widget took focus") }
+        print("PASS cold widget playback")
+        exit(0)
       }
       await wait("home") { self.page.first != nil && self.hasPlayer }
       await delay(2)
@@ -79,29 +118,48 @@ extension App {
       for action in WidgetAction.allCases {
         guard WidgetAction(url: action.url) == action else { stopTest("widget URL") }
       }
-      for bad in ["riffmusic://controls/next?x=1", "riffmusic://controls/delete",
-                  "https://controls/next", "riffmusic://controls/next/extra"] {
+      for bad in [
+        "riffmusictest://controls/next?x=1", "riffmusictest://controls/delete",
+        "https://controls/next", "riffmusictest://controls/next/extra",
+      ] {
         guard WidgetAction(url: URL(string: bad)!) == nil else { stopTest("invalid widget URL") }
       }
-      application(NSApp, open: [WidgetAction.toggle.url])
+      if !NSApp.isActive && window.isVisible {
+        await widgetLink(.toggle)
+        await wait("background pause") { self.statusValue?.playing == false }
+        await widgetLink(.toggle)
+        await wait("background resume") { self.statusValue?.playing == true }
+      }
+      NSApp.hide(nil)
+      await delay(0.35)
+      await widgetLink(.toggle)
+      await wait("hidden pause") { self.statusValue?.playing == false }
+      await widgetLink(.toggle)
+      await wait("hidden resume") { self.statusValue?.playing == true }
+      await widgetLink(.open)
+      window.orderOut(nil)
+      await widgetLink(.toggle)
       await wait("widget pause") { self.statusValue?.playing == false }
-      application(NSApp, open: [WidgetAction.toggle.url])
+      await widgetLink(.toggle)
       await wait("widget resume") { self.statusValue?.playing == true }
+      window.orderBack(nil)
       click(ui.player.play)
       await wait("pause") { self.statusValue?.playing == false }
       click(ui.player.heart)
       guard favoriteIDs.contains(item.id) && favoriteIDs.contains("00000000001") else {
         stopTest("favorites migration")
       }
-      application(NSApp, open: [WidgetAction.queue.url])
+      await widgetLink(.queue)
       guard route == .queue else { stopTest("widget queue") }
       await wait("queue") { self.queue.count > 1 }
       snapshot("queue")
       let next = queue[1]
-      application(NSApp, open: [WidgetAction.next.url])
+      window.orderOut(nil)
+      await widgetLink(.next)
       await wait("widget skip") { self.playing && self.current?.id == next.id }
-      application(NSApp, open: [WidgetAction.previous.url])
+      await widgetLink(.previous)
       await wait("widget previous") { self.playing && self.current?.id == item.id }
+      window.orderBack(nil)
       pick(next)
       await wait("next song") { self.playing && self.current?.id == next.id }
       send("skip")
@@ -109,7 +167,7 @@ extension App {
       send("playing")
       await delay(0.7)
       snapshot("now")
-      application(NSApp, open: [WidgetAction.mini.url])
+      await widgetLink(.mini)
       guard compact else { stopTest("widget mini") }
       await delay(0.5)
       snapshot("mini")
