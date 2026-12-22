@@ -33,6 +33,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     contentsOf: Bundle.main.url(forResource: "player", withExtension: "js")!, encoding: .utf8)
   var compact = false, standard = false, isMusic = false, signedIn = false, hasPlayer = false,
     advert = false
+  var readyForWidget = false
+  var initialWidgetAction: WidgetAction?
   var signingIn = false, forceWeb = false
   var regularFrame = NSRect.zero
   var nowPlaying = "", playing = false
@@ -133,6 +135,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     ui.layoutSubtreeIfNeeded()
     load()
     web.load(URLRequest(url: home))
+    readyForWidget = true
+    if let action = initialWidgetAction {
+      initialWidgetAction = nil
+      handleWidget(action)
+    }
     #if TEST
       startTests()
     #endif

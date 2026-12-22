@@ -76,16 +76,32 @@ extension App {
         self.playing && self.current?.id == item.id && (self.statusValue?.time ?? 0) > 1.0
       }
       snapshot("play")
+      for action in WidgetAction.allCases {
+        guard WidgetAction(url: action.url) == action else { stopTest("widget URL") }
+      }
+      for bad in ["riffmusic://controls/next?x=1", "riffmusic://controls/delete",
+                  "https://controls/next", "riffmusic://controls/next/extra"] {
+        guard WidgetAction(url: URL(string: bad)!) == nil else { stopTest("invalid widget URL") }
+      }
+      application(NSApp, open: [WidgetAction.toggle.url])
+      await wait("widget pause") { self.statusValue?.playing == false }
+      application(NSApp, open: [WidgetAction.toggle.url])
+      await wait("widget resume") { self.statusValue?.playing == true }
       click(ui.player.play)
       await wait("pause") { self.statusValue?.playing == false }
       click(ui.player.heart)
       guard favoriteIDs.contains(item.id) && favoriteIDs.contains("00000000001") else {
         stopTest("favorites migration")
       }
-      send("queue")
+      application(NSApp, open: [WidgetAction.queue.url])
+      guard route == .queue else { stopTest("widget queue") }
       await wait("queue") { self.queue.count > 1 }
       snapshot("queue")
       let next = queue[1]
+      application(NSApp, open: [WidgetAction.next.url])
+      await wait("widget skip") { self.playing && self.current?.id == next.id }
+      application(NSApp, open: [WidgetAction.previous.url])
+      await wait("widget previous") { self.playing && self.current?.id == item.id }
       pick(next)
       await wait("next song") { self.playing && self.current?.id == next.id }
       send("skip")
@@ -93,7 +109,8 @@ extension App {
       send("playing")
       await delay(0.7)
       snapshot("now")
-      send("mini")
+      application(NSApp, open: [WidgetAction.mini.url])
+      guard compact else { stopTest("widget mini") }
       await delay(0.5)
       snapshot("mini")
       send("mini")

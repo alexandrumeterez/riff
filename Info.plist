@@ -6,8 +6,16 @@
   <key>CFBundleDisplayName</key><string>Riff</string>
   <key>CFBundleExecutable</key><string>Riff</string>
   <key>CFBundleIdentifier</key><string>local.riff.music</string>
-  <key>CFBundleVersion</key><string>3</string>
-  <key>CFBundleShortVersionString</key><string>2.0</string>
+  <key>CFBundleVersion</key><string>5</string>
+  <key>CFBundleShortVersionString</key><string>2.1</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>CFBundleURLName</key><string>local.riff.music.controls</string>
+      <key>CFBundleURLSchemes</key><array><string>riffmusic</string></array>
+    </dict>
+  </array>
   <key>CFBundleIconFile</key><string>Riff.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.music</string>

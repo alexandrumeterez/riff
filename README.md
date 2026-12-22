@@ -45,6 +45,20 @@ Closing the window leaves Riff running. Click the waveform in the menu bar to co
 | ⇧⌘O | Open the current page in the default browser |
 | ⌘R | Reload |
 
+## Notification Center
+
+Open Riff from Applications. If you have just updated it, quit with ⌘Q and reopen it first.
+
+1. Click the date and time in the menu bar and scroll down to **Edit Widgets**.
+2. Search for **Riff** and add **Riff Controls** to Notification Center.
+3. Click **Done**.
+
+<img src="docs/widget.png" width="344" alt="Riff widget with previous, play or pause, next, queue and mini player controls">
+
+Click the middle button to play or pause and the two buttons beside it to change tracks. The buttons in the top right open the queue and toggle the mini player. Click the Riff logo to show the app.
+
+The widget sends the selected action to Riff using a `riffmusic://` link. This can bring Riff to the foreground. With no song loaded, the play button starts the most recent song from the beginning or opens search if the history is empty. The widget has no access to the account or the listening history.
+
 ## What gets saved locally?
 
 Clicking the heart saves a song to Favorites. Recently Played keeps up to 80 songs. For each song, Riff stores the video ID, title, artist and artwork URL in the current macOS user's preferences. Both lists are shared across YouTube accounts used in Riff. They do not sync with your YouTube Music library. To clear the local history, open Recently Played and click **Clear history**.
@@ -72,7 +86,7 @@ Build the test app and run the live test from the repository root.
 (cd tests-run && ./Smoke.app/Contents/MacOS/Smoke --front)
 ```
 
-This opens a muted window in a temporary WebKit session and declines optional cookies if prompted in English. It checks playback, the queue, seeking, favorites, history, the mini player, search and navigation. It saves screenshots to `tests-run/` and exits with a nonzero status on failure. The results depend on the live site, network speed and ads.
+This opens a muted window in a temporary WebKit session and declines optional cookies if prompted in English. It checks playback, the queue, seeking, favorites, history, the mini player, search and navigation. It also passes the widget links to Riff and checks that they control playback, open the queue and toggle the mini player. It saves screenshots to `tests-run/` and exits with a nonzero status on failure. The results depend on the live site, network speed and ads.
 
 To measure the cost of opening a list and scrolling through it, run the following command after `./test.sh`.
 
