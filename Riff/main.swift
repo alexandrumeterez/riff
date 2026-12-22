@@ -36,7 +36,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
   let widgetFocus = WidgetFocus()
   var readyForLinks = false
   var initialLink: RiffLink?
-  lazy var songPicker = SongPicker(self)
+  var pendingLaunchWindow = true
+  private(set) var existingPicker: SongPicker?
+  var songPicker: SongPicker {
+    if let existingPicker { return existingPicker }
+    let picker = SongPicker(self)
+    existingPicker = picker
+    return picker
+  }
   var signingIn = false, forceWeb = false
   var regularFrame = NSRect.zero
   var nowPlaying = "", playing = false
@@ -127,17 +134,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         return
       }
     #endif
-    if initialLink == nil {
-      #if TEST
-        if CommandLine.arguments.contains("--front") {
-          window.orderFrontRegardless()
-        } else {
-          window.orderBack(nil)
-        }
-      #else
-        show()
-      #endif
-    }
     ui.layoutSubtreeIfNeeded()
     load()
     web.load(URLRequest(url: home))
@@ -145,6 +141,22 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     if let action = initialLink {
       initialLink = nil
       handleLink(action)
+    } else {
+      // A URL may arrive just after launch, once the app is active. Start the
+      // catalog and WebKit immediately, but let that URL choose the first window.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+        guard let self, self.pendingLaunchWindow else { return }
+        self.pendingLaunchWindow = false
+        #if TEST
+          if CommandLine.arguments.contains("--front") {
+            self.window.orderFrontRegardless()
+          } else {
+            self.window.orderBack(nil)
+          }
+        #else
+          self.show()
+        #endif
+      }
     }
     #if TEST
       startTests()
@@ -195,8 +207,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
   {
     // Give any accompanying open-URL event a chance to arrive first.
     DispatchQueue.main.async { [weak self] in
-      guard let self, !self.widgetFocus.handlingPlayback, self.initialLink == nil,
-        !self.songPicker.isVisible
+      guard let self, !self.pendingLaunchWindow, !self.widgetFocus.handlingPlayback,
+        self.initialLink == nil,
+        self.existingPicker?.isVisible != true
       else { return }
       self.show()
     }

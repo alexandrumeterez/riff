@@ -114,16 +114,7 @@ To check that the widget starts playback after quitting Riff, run the following 
 )
 ```
 
-To test Quick Play, run the following command after the other tests exit. It starts the muted test app with a song query, selects a result with the keyboard, checks playback, edits a second search and cancels it.
-
-```sh
-(
-  cd tests-run || exit 1
-  logdir=$(mktemp -d)
-  open -W -n -a "$PWD/Smoke.app" --stdout "$logdir/search.log" 'riffmusictest://search?q=massive%20attack%20teardrop' --args --picker
-  cat "$logdir/search.log"
-)
-```
+Run `./Tests/quick-play.sh` after the other tests exit. It opens the muted test app with a song query, selects a result with the keyboard, checks playback, edits a second search and cancels it. It then repeats the search with the main window open.
 
 To measure the cost of opening a list and scrolling through it, run the following command after `./test.sh`.
 

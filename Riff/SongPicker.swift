@@ -56,6 +56,7 @@ final class SongPicker: NSPanel, NSTextFieldDelegate {
   private var queryTask: URLSessionDataTask?
   private var revision = 0
   private var dismissing = false
+  private var needsFocus = false
   private var restoreFocus = false
   private var top: CGFloat = 0
   private(set) var songs: [Item] = []
@@ -131,10 +132,32 @@ final class SongPicker: NSPanel, NSTextFieldDelegate {
     app.widgetFocus.cancel()
     field.stringValue = query
     search(immediately: true)
+    // When Launch Services activates an existing player it can restore the old
+    // key window after delivering the URL. Focus the field after that transition.
+    needsFocus = true
     NSApp.activate()
+    if app.window.isVisible {
+      orderFront(nil)
+    } else {
+      focusField()
+    }
+    finishPresentation()
+  }
+
+  func finishPresentation() {
+    guard needsFocus else { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.needsFocus, self.isVisible, NSApp.isActive else { return }
+      self.focusField()
+      self.needsFocus = false
+    }
+  }
+
+  private func focusField() {
     makeKeyAndOrderFront(nil)
     makeFirstResponder(field)
-    field.currentEditor()?.selectedRange = NSRange(location: query.utf16.count, length: 0)
+    field.currentEditor()?.selectedRange = NSRange(
+      location: field.stringValue.utf16.count, length: 0)
   }
 
   private func invalidateSearch() {
@@ -143,13 +166,28 @@ final class SongPicker: NSPanel, NSTextFieldDelegate {
     queryTask = nil
   }
 
+  override func becomeKey() {
+    super.becomeKey()
+    level = .floating
+  }
+
   override func resignKey() {
     super.resignKey()
-    if isVisible { dismiss(returnFocus: false) }
+    guard isVisible, !dismissing else { return }
+    // A handoff through Spotlight can briefly reactivate its previous app.
+    // Keep the search, but don't leave a floating panel above someone else's work.
+    level = .normal
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.isVisible, !self.needsFocus, !self.isKeyWindow,
+        self.app.window.isKeyWindow
+      else { return }
+      self.dismiss(returnFocus: false)
+    }
   }
 
   func dismiss(returnFocus: Bool = true) {
     guard isVisible, !dismissing else { return }
+    needsFocus = false
     dismissing = true
     defer { dismissing = false }
     invalidateSearch()

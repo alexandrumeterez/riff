@@ -71,6 +71,31 @@ extension App {
         benchmark()
         return
       }
+      if CommandLine.arguments.contains("--visible-picker") {
+        await wait("main window") { self.hasPlayer && self.window.isVisible }
+        print("Ready for search")
+        fflush(stdout)
+        await wait("picker takes focus") {
+          self.songPicker.isKeyWindow && !self.window.isKeyWindow
+        }
+        await wait("visible search") { self.songPicker.isVisible && !self.songPicker.songs.isEmpty }
+        await delay(1.5)
+        print(
+          "Results visible", self.songPicker.isVisible, "picker key", self.songPicker.isKeyWindow,
+          "app active", NSApp.isActive, "main key", self.window.isKeyWindow)
+        guard self.window.isVisible, self.songPicker.isVisible, !self.window.isKeyWindow,
+          !NSApp.isActive || self.songPicker.isKeyWindow,
+          !self.playing, self.songPicker.field.stringValue == "massive attack teardrop",
+          let editor = self.songPicker.field.currentEditor() as? NSTextView
+        else { stopTest("main window took focus") }
+        editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        await delay(0.6)
+        guard !self.songPicker.isVisible, self.window.isVisible, self.route == .home else {
+          stopTest("main window after Escape")
+        }
+        print("PASS search and dismissal with main window open")
+        exit(0)
+      }
       if CommandLine.arguments.contains("--picker") {
         await testPicker()
         return
@@ -285,8 +310,9 @@ extension App {
       guard RiffLink(URL(string: base + bad)!) == nil else { stopTest("unsafe query") }
     }
     let picker = songPicker
+    await wait("Spotlight search focus") { picker.isVisible && picker.isKeyWindow }
     await wait("Spotlight search launch") { picker.isVisible && !picker.songs.isEmpty }
-    guard !window.isVisible, !playing, picker.isKeyWindow,
+    guard !window.isVisible, !playing,
       picker.songs.first?.artist.lowercased().contains("massive attack") == true,
       let editor = picker.field.currentEditor() as? NSTextView
     else { stopTest("Spotlight selection") }

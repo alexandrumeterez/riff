@@ -116,6 +116,7 @@ extension App {
 
   func applicationDidBecomeActive(_ notification: Notification) {
     widgetFocus.didActivate(window)
+    existingPicker?.finishPresentation()
   }
 
   func application(_ application: NSApplication, open urls: [URL]) {
@@ -148,6 +149,7 @@ extension App {
   }
 
   func handleLink(_ link: RiffLink) {
+    pendingLaunchWindow = false
     switch link {
     case .search(let query): songPicker.present(query)
     case .widget(let action): handleWidget(action)
