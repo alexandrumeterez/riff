@@ -40,6 +40,7 @@ extension App {
     }
     let view = menu("View")
     add(view, "Search", "search", "k")
+    add(view, "Quick Play", "quickPlay", "k", [.command, .shift])
     add(view, "Home", "home", "1")
     add(view, "Explore", "explore", "2")
     add(view, "Library", "library", "3")
@@ -83,6 +84,7 @@ extension App {
       add(quick, "Previous", "previous")
       add(quick, "Toggle Favorite", "favorite")
       quick.addItem(.separator())
+      add(quick, "Quick Play…", "quickPlay")
       add(quick, "Show Riff", "show")
       add(quick, "Toggle Mini Player", "mini")
       quick.addItem(
@@ -93,6 +95,10 @@ extension App {
   }
   @objc func command(_ item: NSMenuItem) {
     guard let action = item.representedObject as? String else { return }
+    if action == "quickPlay" {
+      songPicker.present("")
+      return
+    }
     if action == "show" {
       show()
       return

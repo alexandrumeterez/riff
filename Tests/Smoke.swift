@@ -71,6 +71,10 @@ extension App {
         benchmark()
         return
       }
+      if CommandLine.arguments.contains("--picker") {
+        await testPicker()
+        return
+      }
       if CommandLine.arguments.contains("--cold-widget") {
         await wait("cold widget playback") {
           self.statusValue?.playing == true && self.current?.id == "JGwWNGJdvx8"
@@ -261,6 +265,73 @@ extension App {
     print(
       "650 items, scroll and layout ms median / p95", scrolls.sorted()[90], scrolls.sorted()[170])
     print("PASS")
+    exit(0)
+  }
+}
+
+extension App {
+  @MainActor func testPicker() async {
+    let base = WidgetAction.scheme + "://search"
+    for input in ["?q=R%26B%20%2B%20%23music", "?q=%E6%9D%B1%E4%BA%AC", "?q="] {
+      let url = URL(string: base + input)!
+      guard case .search(let value) = RiffLink(url),
+        value == String(input.dropFirst(3)).removingPercentEncoding
+      else { stopTest("query decoding") }
+    }
+    for bad in [
+      "?q=foo&q=bar", "?action=play", "/next?q=a", "?q=test#next",
+      "?q=test%0Aplay", "?q=" + String(repeating: "a", count: 257),
+    ] {
+      guard RiffLink(URL(string: base + bad)!) == nil else { stopTest("unsafe query") }
+    }
+    let picker = songPicker
+    await wait("Spotlight search launch") { picker.isVisible && !picker.songs.isEmpty }
+    guard !window.isVisible, !playing, picker.isKeyWindow,
+      picker.songs.first?.artist.lowercased().contains("massive attack") == true,
+      let editor = picker.field.currentEditor() as? NSTextView
+    else { stopTest("Spotlight selection") }
+    await delay(1.3)
+    let root = picker.contentView!
+    if let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds) {
+      root.cacheDisplay(in: root.bounds, to: rep)
+      let folder = Bundle.main.bundleURL.deletingLastPathComponent()
+      try? rep.representation(using: .png, properties: [:])?.write(
+        to: folder.appendingPathComponent("picker.png"))
+    }
+    editor.doCommand(by: #selector(NSResponder.moveDown(_:)))
+    guard picker.selected == 1 else { stopTest("arrow down") }
+    editor.doCommand(by: #selector(NSResponder.moveUp(_:)))
+    guard picker.selected == 0 else { stopTest("arrow up") }
+    let expected = picker.songs[0].id
+    editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+    await wait("play chosen song") {
+      self.current?.id == expected && self.statusValue?.playing == true
+        && (self.statusValue?.time ?? 0) > 0.6
+    }
+    guard !picker.isVisible, !window.isVisible, !NSApp.isActive else {
+      stopTest("focus after playback")
+    }
+    print("PASS Spotlight launch, arrows, Return, background playback")
+    fflush(stdout)
+    let url = URL(string: base + "?q=radiohead%20nude")!
+    await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+      NSWorkspace.shared.open(
+        [url], withApplicationAt: Bundle.main.bundleURL,
+        configuration: NSWorkspace.OpenConfiguration()
+      ) { _, _ in done.resume() }
+    }
+    await wait("warm search") { picker.isVisible && picker.field.stringValue == "radiohead nude" }
+    picker.field.stringValue = "daft punk one more time"
+    picker.search(immediately: false)
+    await wait("edit search") {
+      picker.songs.first?.artist.lowercased().contains("daft punk") == true
+    }
+    guard let editor = picker.field.currentEditor() as? NSTextView else { stopTest("no edit") }
+    editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+    await delay(0.6)
+    guard !picker.isVisible, !window.isVisible, playing, current?.id == expected, route == .home
+    else { stopTest("cancel search") }
+    print("PASS warm search, edit, Escape, unchanged track and page")
     exit(0)
   }
 }

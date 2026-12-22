@@ -4,6 +4,28 @@ import os
 
 private let widgetLog = Logger(subsystem: "local.riff.music", category: "Widget")
 
+enum RiffLink: Equatable {
+  case widget(WidgetAction)
+  case search(String)
+
+  init?(_ url: URL) {
+    if let action = WidgetAction(url: url) {
+      self = .widget(action)
+      return
+    }
+    // Shortcut input is only a search term. It cannot select a track or start playback.
+    guard url.absoluteString.utf8.count <= 4096,
+      let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+      parts.scheme == WidgetAction.scheme, parts.host == "search",
+      parts.user == nil, parts.password == nil, parts.port == nil,
+      parts.path.isEmpty || parts.path == "/", parts.fragment == nil,
+      let items = parts.queryItems, items.count == 1, items[0].name == "q",
+      let term = items[0].value, term.count <= 256, !term.contains(where: { $0.isNewline })
+    else { return nil }
+    self = .search(term.trimmingCharacters(in: .whitespacesAndNewlines))
+  }
+}
+
 // Launch Services can activate the player on either side of the open-URL event.
 // Remember only the most recent foreground app, in memory, to give focus back.
 @MainActor
@@ -44,13 +66,22 @@ final class WidgetFocus: NSObject {
     if handlingPlayback { returnFocus(window) }
   }
 
-  func playback(_ window: NSWindow) {
+  var alreadyActive: Bool { NSApp.isActive && now - activatedAt > 0.5 }
+  private var justUnhidden: Bool { now - unhiddenAt < 0.5 }
+
+  func playback(_ window: NSWindow, afterPicker: Bool = false) {
     // Don't switch away when the user was already looking at Riff.
-    if NSApp.isActive && window.isVisible && !window.isMiniaturized && now - activatedAt > 0.5 {
+    if !afterPicker && alreadyActive && window.isVisible && !window.isMiniaturized {
       return
     }
     returnUntil = now + 0.5
     returnFocus(window)
+    // An in-progress unhide animation can ignore the first request to hide.
+    let deadline = returnUntil
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+      guard let self, self.returnUntil == deadline, self.justUnhidden else { return }
+      self.returnFocus(window)
+    }
   }
 
   func cancel() {
@@ -62,7 +93,7 @@ final class WidgetFocus: NSObject {
     DispatchQueue.main.async { [weak self] in
       guard let self, self.handlingPlayback, !NSApp.isHidden else { return }
       // A link may undo Cmd-H even if another app keeps keyboard focus.
-      if self.now - self.unhiddenAt < 0.5 {
+      if self.justUnhidden {
         NSApp.hide(nil)
         return
       }
@@ -88,8 +119,8 @@ extension App {
   }
 
   func application(_ application: NSApplication, open urls: [URL]) {
-    guard urls.count == 1, let action = WidgetAction(url: urls[0]) else { return }
-    receiveWidget(action)
+    guard urls.count == 1, let link = RiffLink(urls[0]) else { return }
+    receiveLink(link)
   }
 
   func application(
@@ -100,24 +131,31 @@ extension App {
     else { return false }
     if let url = activity.webpageURL {
       guard let action = WidgetAction(url: url) else { return false }
-      receiveWidget(action)
+      receiveLink(.widget(action))
     } else {
-      receiveWidget(.toggle)
+      receiveLink(.widget(.toggle))
     }
     return true
   }
 
-  private func receiveWidget(_ action: WidgetAction) {
-    widgetLog.info("Received widget command: \(action.rawValue, privacy: .public)")
+  private func receiveLink(_ link: RiffLink) {
     // Launch Services may deliver a link before applicationDidFinishLaunching.
-    if !readyForWidget {
-      initialWidgetAction = action
+    if !readyForLinks {
+      initialLink = link
       return
     }
-    handleWidget(action)
+    handleLink(link)
   }
 
-  func handleWidget(_ action: WidgetAction) {
+  func handleLink(_ link: RiffLink) {
+    switch link {
+    case .search(let query): songPicker.present(query)
+    case .widget(let action): handleWidget(action)
+    }
+  }
+
+  private func handleWidget(_ action: WidgetAction) {
+    widgetLog.info("Received widget command: \(action.rawValue, privacy: .public)")
     switch action {
     case .open: show()
     case .queue:

@@ -6,8 +6,8 @@
   <key>CFBundleDisplayName</key><string>Riff</string>
   <key>CFBundleExecutable</key><string>Riff</string>
   <key>CFBundleIdentifier</key><string>local.riff.music</string>
-  <key>CFBundleVersion</key><string>6</string>
-  <key>CFBundleShortVersionString</key><string>2.1.1</string>
+  <key>CFBundleVersion</key><string>7</string>
+  <key>CFBundleShortVersionString</key><string>2.2</string>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>

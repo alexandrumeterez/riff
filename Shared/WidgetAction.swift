@@ -1,6 +1,6 @@
 import Foundation
 
-// Only these exact URLs can reach the player. Never interpret external text as
+// Only these exact widget URLs can control playback. Never interpret external text as
 // a JavaScript command, track ID, file path or navigation destination.
 enum WidgetAction: String, CaseIterable {
   case open, previous, toggle, next, queue, mini
@@ -8,9 +8,9 @@ enum WidgetAction: String, CaseIterable {
   static let kind = "local.riff.music.controls"
 
   #if TEST
-    private static let scheme = "riffmusictest"
+    static let scheme = "riffmusictest"
   #else
-    private static let scheme = "riffmusic"
+    static let scheme = "riffmusic"
   #endif
   var url: URL { URL(string: Self.scheme + "://controls/" + rawValue)! }
 

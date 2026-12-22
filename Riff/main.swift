@@ -34,8 +34,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
   var compact = false, standard = false, isMusic = false, signedIn = false, hasPlayer = false,
     advert = false
   let widgetFocus = WidgetFocus()
-  var readyForWidget = false
-  var initialWidgetAction: WidgetAction?
+  var readyForLinks = false
+  var initialLink: RiffLink?
+  lazy var songPicker = SongPicker(self)
   var signingIn = false, forceWeb = false
   var regularFrame = NSRect.zero
   var nowPlaying = "", playing = false
@@ -126,7 +127,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         return
       }
     #endif
-    if initialWidgetAction == nil {
+    if initialLink == nil {
       #if TEST
         if CommandLine.arguments.contains("--front") {
           window.orderFrontRegardless()
@@ -140,10 +141,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     ui.layoutSubtreeIfNeeded()
     load()
     web.load(URLRequest(url: home))
-    readyForWidget = true
-    if let action = initialWidgetAction {
-      initialWidgetAction = nil
-      handleWidget(action)
+    readyForLinks = true
+    if let action = initialLink {
+      initialLink = nil
+      handleLink(action)
     }
     #if TEST
       startTests()
@@ -194,7 +195,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
   {
     // Give any accompanying open-URL event a chance to arrive first.
     DispatchQueue.main.async { [weak self] in
-      guard let self, !self.widgetFocus.handlingPlayback, self.initialWidgetAction == nil else { return }
+      guard let self, !self.widgetFocus.handlingPlayback, self.initialLink == nil,
+        !self.songPicker.isVisible
+      else { return }
       self.show()
     }
     return false

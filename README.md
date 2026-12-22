@@ -32,6 +32,7 @@ Closing the window leaves Riff running. Click the waveform in the menu bar to co
 | Shortcut | Action |
 | --- | --- |
 | ⌘K | Search |
+| ⇧⌘K | Quick Play |
 | ⌘1, ⌘2, ⌘3 | Home, Explore, Library |
 | ⌘4, ⌘5, ⌘6 | Favorites, Recently Played, Queue |
 | Space or ⌘P | Play or pause |
@@ -44,6 +45,20 @@ Closing the window leaves Riff running. Click the waveform in the menu bar to co
 | ⇧⌘Y | Switch between Riff and the YouTube Music layout |
 | ⇧⌘O | Open the current page in the default browser |
 | ⌘R | Reload |
+
+## Play a song from Spotlight
+
+On macOS Tahoe or later, install Riff in Applications and open it once. Then run `./Spotlight/install.sh` and click **Add Shortcut**. This sends the three actions in [Play in Riff](Spotlight/Play%20in%20Riff.plist) to Apple for [validation](https://support.apple.com/guide/shortcuts-mac/apd455c82f02/mac). The file contains no account information or search history. The first time you run **Play in Riff**, macOS may ask for permission to open Riff.
+
+1. Press ⌘Space, type **Play in Riff** and select the shortcut.
+2. Enter a song or artist in Spotlight and press Return. For example, try `massive attack teardrop`.
+3. Riff shows up to six matches. Use ↑ and ↓ to choose a song and press Return to play it. Press Esc to cancel or ⌘Return to see all results in Riff.
+
+<img src="docs/quick-play.png" width="628" alt="Quick Play showing Teardrop by Massive Attack and five other matches">
+
+To enter the query in one line, assign a [quick key](https://support.apple.com/guide/mac-help/mchl4953dfeb/mac) such as `rf` to **Play in Riff** in Spotlight. You can then type `rf massive attack teardrop`.
+
+You can also open Quick Play with ⇧⌘K in Riff or from the waveform in the menu bar. Edit the search directly in Quick Play or clear it to see recently played songs. Riff searches YouTube Music when you submit the shortcut or edit the query in Quick Play.
 
 ## Notification Center
 
@@ -96,6 +111,17 @@ To check that the widget starts playback after quitting Riff, run the following 
   log=$(mktemp)
   open -W -n -a "$PWD/Smoke.app" --stdout "$log" 'riffmusictest://controls/toggle' --args --cold-widget
   cat "$log"
+)
+```
+
+To test Quick Play, run the following command after the other tests exit. It starts the muted test app with a song query, selects a result with the keyboard, checks playback, edits a second search and cancels it.
+
+```sh
+(
+  cd tests-run || exit 1
+  logdir=$(mktemp -d)
+  open -W -n -a "$PWD/Smoke.app" --stdout "$logdir/search.log" 'riffmusictest://search?q=massive%20attack%20teardrop' --args --picker
+  cat "$logdir/search.log"
 )
 ```
 
